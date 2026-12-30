@@ -1,0 +1,36 @@
+import { Redis } from "@upstash/redis";
+
+const redis = Redis.fromEnv();
+
+export default async function handler(req, res) {
+  const secret = process.env.ADMIN_SECRET;
+  if (secret && req.headers["x-admin-secret"] !== secret) {
+    return res.status(401).json({ ok: false, error: "Unauthorized" });
+  }
+
+  try {
+    let cursor = "0";
+    const keys = [];
+
+    do {
+      const [nextCursor, batch] = await redis.scan(cursor, {
+        match: "apikey:*",
+        count: 100,
+      });
+      cursor = String(nextCursor);
+      keys.push(...batch);
+    } while (cursor !== "0");
+
+    const items = [];
+    for (const k of keys) {
+      const [val, ttl] = await Promise.all([redis.get(k), redis.ttl(k)]);
+      if (val) {
+        items.push({ ...val, ttlSeconds: ttl });
+      }
+    }
+
+    return res.status(200).json({ ok: true, count: items.length, items });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err?.message || "Error" });
+  }
+}
