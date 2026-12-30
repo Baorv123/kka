@@ -1,21 +1,7 @@
 import crypto from "crypto";
-import { Redis } from "@upstash/redis";
+import { getRedisClient } from "./_redis.js";
 
-const TTL_SECONDS = 3 * 24 * 60 * 60; // 259200s = 3 ngày
-
-function getRedisClient() {
-  const url =
-    process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
-  const token =
-    process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
-
-  if (!url || !token || !url.startsWith("https://")) {
-    throw new Error(
-      "Missing or invalid UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN"
-    );
-  }
-  return new Redis({ url, token });
-}
+const TTL_SECONDS = 3 * 24 * 60 * 60; // 3 ngày
 
 export default async function handler(req, res) {
   if (req.method !== "POST" && req.method !== "GET") {
@@ -27,10 +13,7 @@ export default async function handler(req, res) {
     const label =
       (req.method === "POST" ? req.body?.label : req.query?.label) || "default";
 
-    const randomPart = crypto.randomBytes(18).toString("base64url");
-    const apiKey = `gb_${randomPart}`;
-    const redisKey = `apikey:${apiKey}`;
-
+    const apiKey = `gb_${crypto.randomBytes(18).toString("base64url")}`;
     const now = Date.now();
     const record = {
       key: apiKey,
@@ -40,12 +23,9 @@ export default async function handler(req, res) {
       ttlSeconds: TTL_SECONDS,
     };
 
-    await redis.set(redisKey, record, { ex: TTL_SECONDS });
+    await redis.set(`apikey:${apiKey}`, record, { ex: TTL_SECONDS });
     return res.status(201).json({ ok: true, ...record });
   } catch (err) {
-    return res.status(500).json({
-      ok: false,
-      error: err?.message || "Internal server error",
-    });
+    return res.status(500).json({ ok: false, error: err?.message || "Server error" });
   }
 }
